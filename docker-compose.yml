@@ -1,0 +1,103 @@
+services:
+  # Nginx web server - simulates web application
+  web-server:
+    image: nginx:alpine
+    container_name: test-web-server
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    networks:
+      - test-monitoring-network
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  # Redis database - simulates data store
+  redis-db:
+    image: redis:alpine
+    container_name: test-redis-db
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - test-monitoring-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Worker 1 - CPU intensive tasks
+  cpu-worker:
+    image: python:3.11-slim
+    container_name: test-cpu-worker
+    restart: unless-stopped
+    networks:
+      - test-monitoring-network
+    command: python -c "import time, math, random; print('CPU Worker started'); [time.sleep(random.uniform(0.5, 2.0)) or sum(math.sqrt(i) for i in range(100000)) for _ in iter(int, 1)]"
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 256M
+
+  # Worker 2 - Memory intensive tasks
+  memory-worker:
+    image: python:3.11-slim
+    container_name: test-memory-worker
+    restart: unless-stopped
+    networks:
+      - test-monitoring-network
+    command: python -c "import time, random; print('Memory Worker started'); data = []; [data.append(bytearray(random.randint(1, 5) * 1024 * 1024)) or (data.pop(0) if len(data) > 20 else None) or time.sleep(random.uniform(2, 5)) for _ in iter(int, 1)]"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  # Worker 3 - I/O intensive tasks
+  io-worker:
+    image: alpine:latest
+    container_name: test-io-worker
+    restart: unless-stopped
+    networks:
+      - test-monitoring-network
+    command: sh -c "echo 'I/O Worker started'; while true; do dd if=/dev/zero of=/tmp/testfile bs=1M count=50 2>/dev/null; sync; cat /tmp/testfile > /dev/null; rm -f /tmp/testfile; sleep $$(shuf -i 3-8 -n 1); done"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # Unstable service - randomly crashes/restarts
+  unstable-service:
+    image: alpine:latest
+    container_name: test-unstable-service
+    restart: unless-stopped
+    networks:
+      - test-monitoring-network
+    command: sh -c "echo 'Unstable service started'; sleep $$(shuf -i 30-120 -n 1); echo 'Exiting'; exit 1"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+
+networks:
+  test-monitoring-network:
+    driver: bridge
+    labels:
+      com.docker.compose.network: "test-monitoring-network"
